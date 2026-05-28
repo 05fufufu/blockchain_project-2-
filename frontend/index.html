@@ -147,7 +147,9 @@
                 return;
             }
             try {
+                console.log('正在发送交易...', title, options);
                 const tx = await voteContract.createVote(title, options);
+                console.log('交易已发送:', tx.hash);
                 alert('投票发布成功！等待区块链确认...');
                 await tx.wait();
                 document.getElementById('voteTitle').value = '';
