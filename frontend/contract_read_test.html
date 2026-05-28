@@ -9,9 +9,11 @@
 <body>
     <h2>合约读取测试</h2>
     <button onclick="connectWallet()">连接 MetaMask</button>
-    <button onclick="readCounter()">读取记录数量</button>
+    <button onclick="readVoteCount()">读取投票总数</button>
+    <button onclick="readVoteDetail()">读取第一条投票详情</button>
     <p>钱包地址：<span id="walletAddress">未连接</span></p>
-    <p>记录数量：<span id="counter">-</span></p>
+    <p>投票总数：<span id="voteCount">-</span></p>
+    <pre id="voteDetail" style="background:#f0f0f0;padding:10px;"></pre>
 
 <script>
 let provider;
@@ -27,12 +29,24 @@ async function connectWallet() {
     contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
 }
 
-async function readCounter() {
-    if (!contract) {
-        await connectWallet();
+async function readVoteCount() {
+    if (!contract) await connectWallet();
+    const count = await contract.getVoteCount();
+    document.getElementById("voteCount").innerText = count.toString();
+}
+
+async function readVoteDetail() {
+    if (!contract) await connectWallet();
+    const count = await contract.getVoteCount();
+    if (count === 0n) {
+        document.getElementById("voteDetail").innerText = "暂无投票数据";
+        return;
     }
-    const counter = await contract.getCounter();
-    document.getElementById("counter").innerText = counter.toString();
+    const detail = await contract.getVoteDetail(0);
+    document.getElementById("voteDetail").innerText = JSON.stringify(
+        { topic: detail.topic, options: detail.options, votes: detail.votes.map(v => v.toString()) },
+        null, 2
+    );
 }
 </script>
 </body>

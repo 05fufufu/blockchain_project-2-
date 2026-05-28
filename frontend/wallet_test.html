@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <title>钱包连接 + 投票上链</title>
     <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+    <script src="contract_config.js"></script>
 </head>
 <body>
     <h2>MetaMask 钱包连接测试</h2>
@@ -12,37 +13,33 @@
     <p>Chain ID：<span id="chainId">-</span></p>
     <p>余额：<span id="balance">-</span></p>
 
-    <!-- 新增：投票按钮 -->
     <hr>
-    <h3>投票功能（两步式上链）</h3>
-    <button onclick="voteToChain()" style="padding:10px 20px;">投票给 候选人A（索引0）</button>
+    <h3>投票功能</h3>
+    <p>投票ID：<input type="number" id="voteId" value="0" min="0"></p>
+    <p>选项索引：<input type="number" id="optionIndex" value="0" min="0"></p>
+    <button onclick="voteToChain()">提交投票</button>
+    <button onclick="readVoteCount()">读取投票总数</button>
     <p id="voteStatus"></p>
 
 <script>
 const EXPECTED_CHAIN_ID_HEX = "0x539";
+let provider, signer, contract;
 
-// ====================
-// 你原来的钱包连接代码（完全保留）
-// ====================
 async function connectWallet() {
     if (!window.ethereum) {
         alert("未检测到 MetaMask");
         return;
     }
-
     await window.ethereum.request({ method: "eth_requestAccounts" });
-
     const chainIdHex = await window.ethereum.request({ method: "eth_chainId" });
-
     if (chainIdHex !== EXPECTED_CHAIN_ID_HEX) {
         await window.ethereum.request({
             method: "wallet_switchEthereumChain",
             params: [{ chainId: EXPECTED_CHAIN_ID_HEX }]
         });
     }
-
-    const provider = new ethers.BrowserProvider(window.ethereum);
-    const signer = await provider.getSigner();
+    provider = new ethers.BrowserProvider(window.ethereum);
+    signer = await provider.getSigner();
     const address = await signer.getAddress();
     const network = await provider.getNetwork();
     const balance = await provider.getBalance(address);
@@ -50,213 +47,35 @@ async function connectWallet() {
     document.getElementById("walletAddress").innerText = address;
     document.getElementById("chainId").innerText = Number(network.chainId);
     document.getElementById("balance").innerText = ethers.formatEther(balance) + " ETH";
+
+    contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
 }
 
-// ==============================
-// 【新增】两步式上链投票核心代码
-// ==============================
 async function voteToChain() {
     const status = document.getElementById("voteStatus");
-
-    try {
-        // 1. 检查钱包是否连接
-        const address = document.getElementById("walletAddress").innerText;
-        if (address === "未连接") {
-            alert("请先连接钱包！");
-            return;
-        }
-
-        status.innerText = "步骤1：请求后端预处理...";
-
-        // 2. 前端 → 后端：prepare-add 生成 dataHash
-        const data = {
-            business_no: "VOTE_001",
-            candidateIndex: 0,
-            userId: address
-        };
-
-        const prepareRes = await fetch("http://127.0.0.1:8000/api/business/prepare-add", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(data)
-        });
-
-        const prepareData = await prepareRes.json();
-        console.log("后端返回 dataHash:", prepareData.data_hash);
-
-        status.innerText = "步骤2：调用合约上链中...";
-
-        // 3. 连接合约 → 调用 vote() 上链
-        const provider = new ethers.BrowserProvider(window.ethereum);
-        const signer = await provider.getSigner();
-
-        // ========== 请替换成你的合约地址和 ABI ==========
-        const CONTRACT_ADDRESS = "0x0CD67ffCFb925D6C330B039DEe23B5D575f0E925";
-        const CONTRACT_ABI = [
-    {
-        "inputs": [],
-        "name": "closeVoting",
-        "outputs": [],
-        "stateMutability": "nonpayable",
-        "type": "function"
-    },
-    {
-        "inputs": [],
-        "stateMutability": "nonpayable",
-        "type": "constructor"
-    },
-    {
-        "inputs": [
-            {
-                "internalType": "uint256",
-                "name": "candidateIndex",
-                "type": "uint256"
-            }
-        ],
-        "name": "vote",
-        "outputs": [],
-        "stateMutability": "nonpayable",
-        "type": "function"
-    },
-    {
-        "inputs": [
-            {
-                "internalType": "uint256",
-                "name": "",
-                "type": "uint256"
-            }
-        ],
-        "name": "candidates",
-        "outputs": [
-            {
-                "internalType": "string",
-                "name": "name",
-                "type": "string"
-            },
-            {
-                "internalType": "uint256",
-                "name": "voteCount",
-                "type": "uint256"
-            }
-        ],
-        "stateMutability": "view",
-        "type": "function"
-    },
-    {
-        "inputs": [
-            {
-                "internalType": "uint256",
-                "name": "index",
-                "type": "uint256"
-            }
-        ],
-        "name": "getCandidate",
-        "outputs": [
-            {
-                "internalType": "string",
-                "name": "",
-                "type": "string"
-            },
-            {
-                "internalType": "uint256",
-                "name": "",
-                "type": "uint256"
-            }
-        ],
-        "stateMutability": "view",
-        "type": "function"
-    },
-    {
-        "inputs": [],
-        "name": "getCandidateCount",
-        "outputs": [
-            {
-                "internalType": "uint256",
-                "name": "",
-                "type": "uint256"
-            }
-        ],
-        "stateMutability": "view",
-        "type": "function"
-    },
-    {
-        "inputs": [
-            {
-                "internalType": "address",
-                "name": "",
-                "type": "address"
-            }
-        ],
-        "name": "hasVoted",
-        "outputs": [
-            {
-                "internalType": "bool",
-                "name": "",
-                "type": "bool"
-            }
-        ],
-        "stateMutability": "view",
-        "type": "function"
-    },
-    {
-        "inputs": [],
-        "name": "owner",
-        "outputs": [
-            {
-                "internalType": "address",
-                "name": "",
-                "type": "address"
-            }
-        ],
-        "stateMutability": "view",
-        "type": "function"
-    },
-    {
-        "inputs": [],
-        "name": "votingOpen",
-        "outputs": [
-            {
-                "internalType": "bool",
-                "name": "",
-                "type": "bool"
-            }
-        ],
-        "stateMutability": "view",
-        "type": "function"
+    if (!contract) {
+        alert("请先连接钱包！");
+        return;
     }
-];
-        // ==============================================
-
-        const contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
-        const tx = await contract.vote(0); // 投票给候选人0
-
-        console.log("交易哈希 txHash:", tx.hash);
+    try {
+        const vid = parseInt(document.getElementById("voteId").value);
+        const oid = parseInt(document.getElementById("optionIndex").value);
+        status.innerText = "提交投票中...";
+        const tx = await contract.vote(vid, oid);
+        console.log("交易哈希:", tx.hash);
         status.innerText = "等待区块确认...";
-
-        await tx.wait(); // 等待上链成功
-
-        status.innerText = "步骤3：回传 txHash 给后端...";
-
-        // 4. 前端 → 后端：保存 txHash
-        await fetch("http://127.0.0.1:8000/api/business/save-after-chain", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                ...data,
-                data_hash: prepareData.data_hash,
-                tx_hash: tx.hash,
-                operator_wallet: address
-            })
-        });
-
-        status.innerText ="投票上链全部完成！";
-        alert(" 投票成功！已上链并同步后端");
-
+        await tx.wait();
+        status.innerText = "投票成功！txHash: " + tx.hash;
     } catch (err) {
         console.error(err);
-        status.innerText = "失败：" + err.message;
-        alert("投票失败：" + err.message);
+        status.innerText = "失败：" + (err.reason || err.message);
     }
+}
+
+async function readVoteCount() {
+    if (!contract) await connectWallet();
+    const count = await contract.getVoteCount();
+    document.getElementById("voteStatus").innerText = "当前投票总数：" + count.toString();
 }
 </script>
 </body>
