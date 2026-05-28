@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>合约读取测试</title>
+    <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+    <script src="contract_config.js"></script>
+</head>
+<body>
+    <h2>合约读取测试</h2>
+    <button onclick="connectWallet()">连接 MetaMask</button>
+    <button onclick="readCounter()">读取记录数量</button>
+    <p>钱包地址：<span id="walletAddress">未连接</span></p>
+    <p>记录数量：<span id="counter">-</span></p>
+
+<script>
+let provider;
+let signer;
+let contract;
+
+async function connectWallet() {
+    await window.ethereum.request({ method: "eth_requestAccounts" });
+    provider = new ethers.BrowserProvider(window.ethereum);
+    signer = await provider.getSigner();
+    const address = await signer.getAddress();
+    document.getElementById("walletAddress").innerText = address;
+    contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
+}
+
+async function readCounter() {
+    if (!contract) {
+        await connectWallet();
+    }
+    const counter = await contract.getCounter();
+    document.getElementById("counter").innerText = counter.toString();
+}
+</script>
+</body>
+</html>

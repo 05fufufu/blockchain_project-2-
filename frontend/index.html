@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>区块链在线投票系统</title>
+    <style>
+        *{margin:0;padding:0;box-sizing:border-box;font-family:"Microsoft Yahei",sans-serif;}
+        body{background:#f5f7fa;color:#333;}
+        .container{max-width:1000px;margin:0 auto;padding:20px;}
+        header{text-align:center;padding:30px 0;border-bottom:1px solid #eee;margin-bottom:30px;}
+        h1{color:#2c5282;margin-bottom:10px;}
+        .nav{display:flex;gap:20px;justify-content:center;margin-bottom:30px;}
+        .nav-btn{padding:10px 25px;border:none;border-radius:8px;background:#3182ce;color:#fff;cursor:pointer;font-size:16px;transition:0.3s;}
+        .nav-btn:hover{background:#2c5282;}
+        .box{background:#fff;border-radius:12px;padding:25px;box-shadow:0 2px 12px rgba(0,0,0,0.08);margin-bottom:25px;display:none;}
+        .active{display:block;}
+        .form-item{margin-bottom:20px;}
+        label{display:block;margin-bottom:8px;font-weight:500;}
+        input,textarea{width:100%;padding:12px;border:1px solid #ddd;border-radius:6px;font-size:15px;}
+        .option-item{display:flex;gap:10px;margin:10px 0;}
+        .add-option{color:#3182ce;cursor:pointer;margin:10px 0;display:inline-block;}
+        .submit-btn{padding:12px 30px;background:#38a169;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:16px;}
+        .vote-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px;}
+        .vote-card{border:1px solid #eee;border-radius:10px;padding:20px;cursor:pointer;transition:0.3s;}
+        .vote-card:hover{box-shadow:0 3px 15px rgba(0,0,0,0.1);border-color:#3182ce;}
+        .vote-title{font-size:18px;font-weight:bold;margin-bottom:10px;}
+        .vote-info{color:#666;font-size:14px;}
+        .option-radio{margin:10px 0;cursor:pointer;}
+        .result-bar{height:24px;background:#e2e8f0;border-radius:4px;margin:8px 0;overflow:hidden;}
+        .result-progress{height:100%;background:#3182ce;transition:0.5s;}
+        .back-btn{margin-top:20px;padding:8px 20px;background:#718096;color:#fff;border:none;border-radius:6px;cursor:pointer;}
+        .connect-btn{position:absolute;top:20px;right:20px;padding:8px 20px;background:#3182ce;color:#fff;border:none;border-radius:6px;cursor:pointer;}
+    </style>
+    <!-- 引入Web3.js -->
+    <script src="https://cdn.jsdelivr.net/npm/web3@1.10.0/dist/web3.min.js"></script>
+</head>
+<body>
+    <button class="connect-btn" onclick="connectWallet()">连接钱包</button>
+    <div class="container">
+        <header>
+            <h1>区块链在线投票系统</h1>
+            <p>去中心化公平投票，数据不可篡改</p>
+        </header>
+
+        <div class="nav">
+            <button class="nav-btn" onclick="switchPage('home')">投票首页</button>
+            <button class="nav-btn" onclick="switchPage('create')">创建投票</button>
+        </div>
+
+        <!-- 首页投票列表 -->
+        <div id="home" class="box active">
+            <h2 style="margin-bottom:20px;">全部投票活动</h2>
+            <div class="vote-list" id="voteList"></div>
+        </div>
+
+        <!-- 创建投票页面 -->
+        <div id="create" class="box">
+            <h2 style="margin-bottom:20px;">新建投票</h2>
+            <div class="form-item">
+                <label>投票主题</label>
+                <input type="text" id="voteTitle" placeholder="请输入投票主题">
+            </div>
+            <div class="form-item">
+                <label>投票选项</label>
+                <div id="optionBox">
+                    <div class="option-item"><input type="text" class="voteOption" placeholder="选项1"></div>
+                    <div class="option-item"><input type="text" class="voteOption" placeholder="选项2"></div>
+                </div>
+                <span class="add-option" onclick="addOption()">+ 添加选项</span>
+            </div>
+            <button class="submit-btn" onclick="publishVote()">发布投票</button>
+        </div>
+
+        <!-- 投票详情页面 -->
+        <div id="detail" class="box">
+            <h2 id="detailTitle"></h2>
+            <div id="optionSelect"></div>
+            <button class="submit-btn" onclick="submitVote()" style="margin-top:20px;">提交投票</button>
+            <button class="back-btn" onclick="switchPage('home')">返回首页</button>
+        </div>
+
+        <!-- 投票结果页面 -->
+        <div id="result" class="box">
+            <h2 id="resultTitle"></h2>
+            <div id="resultShow"></div>
+            <button class="back-btn" onclick="switchPage('home')">返回首页</button>
+        </div>
+    </div>
+
+    <script>
+        // 全局变量
+        let web3;
+        let accounts;
+        let voteContract;
+        let currentVoteId = null;
+        
+        // 合约ABI（从Remix编译后复制）
+        const contractABI = [
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "name": "allVotes",
+      "outputs": [
+        {
+          "internalType": "string",
+          "name": "topic",
+          "type": "string"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "string",
+          "name": "_topic",
+          "type": "string"
+        },
+        {
+          "internalType": "string[]",
+          "name": "_options",
+          "type": "string[]"
+        }
+      ],
+      "name": "createVote",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "getVoteCount",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_voteId",
+          "type": "uint256"
+        }
+      ],
+      "name": "getVoteDetail",
+      "outputs": [
+        {
+          "internalType": "string",
+          "name": "topic",
+          "type": "string"
+        },
+        {
+          "internalType": "string[]",
+          "name": "options",
+          "type": "string[]"
+        },
+        {
+          "internalType": "uint256[]",
+          "name": "votes",
+          "type": "uint256[]"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_voteId",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_optionIndex",
+          "type": "uint256"
+        }
+      ],
+      "name": "vote",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    }
+  ];
+        
+        // 替换为你部署后的合约地址（Remix/Metamask部署后复制）
+        const contractAddress = "0x0CD67ffCFb925D6C330B039DEe23B5D575f0E925";
+
+        // 连接钱包
+        async function connectWallet() {
+            if (window.ethereum) {
+                try {
+                    // 请求账户授权
+                    accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+                    web3 = new Web3(window.ethereum);
+                    // 初始化合约实例
+                    voteContract = new web3.eth.Contract(contractABI, contractAddress);
+                    alert(`钱包连接成功！当前账户：${accounts[0]}`);
+                    // 连接成功后渲染投票列表
+                    renderVoteList();
+                } catch (error) {
+                    alert(`连接失败：${error.message}`);
+                }
+            } else {
+                alert("请安装MetaMask钱包！");
+            }
+        }
+
+        // 页面切换
+        function switchPage(page){
+            document.querySelectorAll('.box').forEach(item=>item.classList.remove('active'));
+            document.getElementById(page).classList.add('active');
+        }
+
+        // 添加投票选项
+        function addOption(){
+            const box = document.getElementById('optionBox');
+            const div = document.createElement('div');
+            div.className = 'option-item';
+            div.innerHTML = `<input type="text" class="voteOption" placeholder="新增选项">`;
+            box.appendChild(div);
+        }
+
+        // 发布投票（调用合约）
+        async function publishVote() {
+            if (!web3 || !accounts) {
+                alert("请先连接钱包！");
+                return;
+            }
+
+            const title = document.getElementById('voteTitle').value.trim();
+            const optionInputs = document.querySelectorAll('.voteOption');
+            let options = [];
+            
+            // 收集非空选项
+            optionInputs.forEach(input=>{
+                let val = input.value.trim();
+                if(val) options.push(val);
+            })
+
+            if(!title || options.length<2){
+                alert('请填写完整主题，至少设置2个有效选项');
+                return;
+            }
+
+            try {
+                // 调用合约创建投票
+                await voteContract.methods.createVote(title, options)
+                    .send({ from: accounts[0] });
+                
+                alert('投票发布成功！等待区块链确认...');
+                // 清空表单
+                document.getElementById('voteTitle').value = '';
+                document.getElementById('optionBox').innerHTML = `
+                    <div class="option-item"><input type="text" class="voteOption" placeholder="选项1"></div>
+                    <div class="option-item"><input type="text" class="voteOption" placeholder="选项2"></div>
+                `;
+                // 切换页面并重新渲染列表
+                switchPage('home');
+                renderVoteList();
+            } catch (error) {
+                alert(`发布失败：${error.message}`);
+            }
+        }
+
+        // 渲染投票列表（从合约获取）
+        // 渲染投票列表（从合约获取）
+	async function renderVoteList() {
+    		if (!web3 || !voteContract) return;
+    		try {
+        		const listDom = document.getElementById('voteList');
+        		listDom.innerHTML = '<div style="text-align:center;">加载中...</div>';
+
+        // 1. 获取投票总数
+        		const voteCount = await voteContract.methods.getVoteCount().call();
+        		console.log("当前投票总数：", voteCount); // 用于调试
+
+        		listDom.innerHTML = '';
+
+        // 空列表判断
+        		if (voteCount === 0 || voteCount === "0") {
+            			listDom.innerHTML = '<div style="text-align:center; padding:20px;">暂无投票活动</div>';
+            			return;
+       			}
+
+        // 2. 单循环遍历（修复双重循环）
+        		for (let i = 0; i < voteCount; i++) {
+            			const voteDetail = await voteContract.methods.getVoteDetail(i).call();
+            // 创建投票卡片DOM
+            			const card = document.createElement('div');
+            			card.className = 'vote-card';
+            			card.innerHTML = `
+                			<div class="vote-title">${voteDetail.topic}</div>
+                			<div class="vote-info">点击参与投票</div>
+            			`;
+            // 绑定点击事件
+            			card.onclick = () => openVoteDetail(i);
+            // 添加到列表
+            			listDom.appendChild(card);
+        		}
+    		} catch (error) { // 花括号匹配：try块闭合后再catch
+        		console.error("加载投票列表失败：", error);
+        		alert(`加载失败：${error.message}`);
+    		}
+	}
+
+        // 打开投票详情
+        async function openVoteDetail(id) {
+            currentVoteId = id;
+            try {
+                const voteDetail = await voteContract.methods.getVoteDetail(id).call();
+                document.getElementById('detailTitle').innerText = voteDetail.topic;
+                const selectDom = document.getElementById('optionSelect');
+                selectDom.innerHTML = '';
+
+                // 渲染投票选项
+                voteDetail.options.forEach((opt,index)=>{
+                    selectDom.innerHTML += `
+                        <div class="option-radio">
+                            <input type="radio" name="voteOpt" value="${index}" id="opt${index}">
+                            <label for="opt${index}">${opt}</label>
+                        </div>
+                    `;
+                })
+                switchPage('detail');
+            } catch (error) {
+                alert(`加载投票详情失败：${error.message}`);
+            }
+        }
+
+        // 提交投票（调用合约）
+        async function submitVote() {
+            if (!web3 || !accounts) {
+                alert("请先连接钱包！");
+                return;
+            }
+
+            const checkOpt = document.querySelector('input[name="voteOpt"]:checked');
+            if(!checkOpt){
+                alert('请选择投票选项');
+                return;
+            }
+
+            const selectIndex = parseInt(checkOpt.value);
+            try {
+                // 调用合约投票方法
+                await voteContract.methods.vote(currentVoteId, selectIndex)
+                    .send({ from: accounts[0] });
+                
+                alert('投票成功！等待区块链确认...');
+                // 展示投票结果
+                const voteDetail = await voteContract.methods.getVoteDetail(currentVoteId).call();
+                showResult(voteDetail);
+            } catch (error) {
+                alert(`投票失败：${error.message}`);
+            }
+        }
+
+        // 展示投票结果
+        function showResult(vote) {
+            document.getElementById('resultTitle').innerText = vote.topic + ' - 投票结果';
+            const resultDom = document.getElementById('resultShow');
+            let total = 0;
+            
+            // 计算总票数
+            vote.votes.forEach(opt=>total += parseInt(opt));
+            let html = '';
+
+            vote.options.forEach((opt, index)=>{
+                const count = parseInt(vote.votes[index]);
+                let percent = total===0 ? 0 : (count/total*100).toFixed(1);
+                html += `
+                    <div style="margin:15px 0;">
+                        <div>${opt}  ${count}票 (${percent}%)</div>
+                        <div class="result-bar">
+                            <div class="result-progress" style="width:${percent}%"></div>
+                        </div>
+                    </div>
+                `;
+            })
+            resultDom.innerHTML = html;
+            switchPage('result');
+        }
+
+        // 页面加载时检查钱包
+        window.onload = function() {
+            if (window.ethereum) {
+                web3 = new Web3(window.ethereum);
+                // 监听账户变化
+                window.ethereum.on('accountsChanged', (newAccounts) => {
+                    accounts = newAccounts;
+                    renderVoteList();
+                });
+            }
+        }
+    </script>
+</body>
+</html>
